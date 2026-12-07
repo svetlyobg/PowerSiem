@@ -1,214 +1,271 @@
-# Inspired SilentBreakSecurity DSOPS 1 Course - (SilentBreakSecurity has since been acquired by NetSPI)
+﻿# Inspired by SilentBreakSecurity DSOPS 1 Course (SilentBreakSecurity has since been acquired by NetSPI)
+# Forked from https://github.com/IppSec/PowerSiem
 
-$ErrorActionPreference = "SilentlyContinue"
+[CmdletBinding()]
+param(
+    [ValidateSet('en', 'bg')]
+    [string]$Language = 'en'
+)
 
-Function Parse-Event {
-    # Credit: https://github.com/RamblingCookieMonster/PowerShell/blob/master/Get-WinEventData.ps1
-    param(
-        [Parameter(ValueFromPipeline=$true)] $Event
-    )
+$ErrorActionPreference = 'SilentlyContinue'
 
-    Process
-    {
-        foreach($entry in $Event)
-        {
-            $XML = [xml]$entry.ToXml()
-            $X = $XML.Event.EventData.Data
-            For( $i=0; $i -lt $X.count; $i++ ){
-                $Entry = Add-Member -InputObject $entry -MemberType NoteProperty -Name "$($X[$i].name)" -Value $X[$i].'#text' -Force -Passthru
-            }
-            $Entry
+# Ensure UTF-8 console output so Cyrillic characters display properly
+try {
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+}
+catch {
+    # Ignore when running in a host without an attached console handle
+}
+
+$Strings = @{
+    en = @{
+        Messages = @{
+            Starting         = "Monitoring '{0}'... Press Ctrl+C to stop."
+            ProviderNotFound = "Sysmon event provider '{0}' was not found. Make sure Sysmon is installed and running."
+            AccessDenied     = "Unable to read '{0}'. Run PowerShell as Administrator or as a member of the Event Log Readers group."
+            ReadError        = "Failed to read '{0}': {1}"
+        }
+        Fields = @{
+            Type                    = 'Type'
+            PID                     = 'PID'
+            Image                   = 'Image'
+            CommandLine             = 'CommandLine'
+            CurrentDirectory        = 'CurrentDirectory'
+            User                    = 'User'
+            ParentImage             = 'ParentImage'
+            ParentCommandLine       = 'ParentCommandLine'
+            ParentUser              = 'ParentUser'
+            TargetFilename          = 'TargetFilename'
+            CreationUtcTime         = 'CreationUtcTime'
+            PreviousCreationUtcTime = 'PreviousCreationUtcTime'
+            DestinationIp           = 'DestinationIp'
+            DestinationPort         = 'DestinationPort'
+            DestinationHost         = 'DestinationHost'
+            RecordID                = 'RecordID'
+            Process                 = 'Process'
+        }
+        Events = @{
+            1  = 'Process Create'
+            2  = 'File Creation Time Changed'
+            3  = 'Network Connection'
+            5  = 'Process Ended'
+            6  = 'Driver Loaded'
+            7  = 'DLL Loaded By Process'
+            8  = 'Remote Thread Created'
+            9  = 'Raw Disk Access'
+            10 = 'Inter-Process Access'
+            11 = 'File Create'
+            12 = 'Registry Added or Deleted'
+            13 = 'Registry Set'
+            14 = 'Registry Object Renamed'
+            15 = 'File Stream Created (ADS)'
+            16 = 'Sysmon Configuration Change'
+            17 = 'Pipe Created'
+            18 = 'Pipe Connected'
+            19 = 'WMI Event Filter Activity'
+            20 = 'WMI Event Consumer Activity'
+            21 = 'WMI Event Consumer To Filter Activity'
+            22 = 'DNS Query'
+            23 = 'File Delete'
+            24 = 'Clipboard Event Monitor'
+            25 = 'Process Tamper'
+            26 = 'File Delete Logged'
+        }
+    }
+    bg = @{
+        Messages = @{
+            Starting         = "Наблюдение на '{0}'... Натиснете Ctrl+C за спиране."
+            ProviderNotFound = "Доставчикът на събития на Sysmon '{0}' не е намерен. Уверете се, че Sysmon е инсталиран и стартиран."
+            AccessDenied     = "Няма достъп за четене на '{0}'. Стартирайте PowerShell като администратор или като член на групата Event Log Readers."
+            ReadError        = "Грешка при четене на '{0}': {1}"
+        }
+        Fields = @{
+            Type                    = 'Тип'
+            PID                     = 'PID'
+            Image                   = 'Процес (Image)'
+            CommandLine             = 'Команден ред'
+            CurrentDirectory        = 'Текуща директория'
+            User                    = 'Потребител'
+            ParentImage             = 'Родителски процес'
+            ParentCommandLine       = 'Родителски команден ред'
+            ParentUser              = 'Родителски потребител'
+            TargetFilename          = 'Целеви файл'
+            CreationUtcTime         = 'Време на създаване (UTC)'
+            PreviousCreationUtcTime = 'Предишно време на създаване (UTC)'
+            DestinationIp           = 'Целеви IP'
+            DestinationPort         = 'Целеви порт'
+            DestinationHost         = 'Целеви хост'
+            RecordID                = 'RecordID'
+            Process                 = 'Процес'
+        }
+        Events = @{
+            1  = 'Създаване на процес'
+            2  = 'Променено време на създаване на файл'
+            3  = 'Мрежова връзка'
+            5  = 'Прекратен процес'
+            6  = 'Зареден драйвер'
+            7  = 'Заредена DLL от процес'
+            8  = 'Създадена отдалечена нишка'
+            9  = 'Директен достъп до диск'
+            10 = 'Достъп между процеси'
+            11 = 'Създаване на файл'
+            12 = 'Добавен или изтрит запис в регистъра'
+            13 = 'Променена стойност в регистъра'
+            14 = 'Преименуван обект в регистъра'
+            15 = 'Създаден файлов поток (ADS)'
+            16 = 'Промяна в конфигурацията на Sysmon'
+            17 = 'Създаден именуван канал (Pipe)'
+            18 = 'Свързване към именуван канал (Pipe)'
+            19 = 'Активност на WMI Event Filter'
+            20 = 'Активност на WMI Event Consumer'
+            21 = 'Свързване на WMI Event Consumer към Filter'
+            22 = 'DNS заявка'
+            23 = 'Изтриване на файл'
+            24 = 'Промяна в клипборда'
+            25 = 'Манипулация на процес'
+            26 = 'Регистрирано изтриване на файл'
         }
     }
 }
 
-Function Write-Alert ($alerts) {
-    Write-Host "Type: $($alerts.Type)"
-    $alerts.Remove("Type")
-    foreach($alert in $alerts.GetEnumerator()) {
-        write-host "$($alert.Name): $($alert.Value)"
+$T = $Strings[$Language]
+
+function Parse-Event {
+    # Credit: https://github.com/RamblingCookieMonster/PowerShell/blob/master/Get-WinEventData.ps1
+    param(
+        [Parameter(ValueFromPipeline = $true)] $Event
+    )
+
+    Process {
+        foreach ($entry in $Event) {
+            $XML = [xml]$entry.ToXml()
+            $X = $XML.Event.EventData.Data
+            for ($i = 0; $i -lt $X.Count; $i++) {
+                $entry = Add-Member -InputObject $entry -MemberType NoteProperty -Name "$($X[$i].name)" -Value $X[$i].'#text' -Force -PassThru
+            }
+            $entry
+        }
     }
-    write-host "-----"
 }
 
-$LogName = "Microsoft-Windows-Sysmon"
+function Write-Alert {
+    param(
+        [Parameter(Mandatory = $true)]
+        $Alerts
+    )
 
-$maxRecordId = (Get-WinEvent -Provider $LogName -max 1).RecordID
+    $typeKey = $T.Fields.Type
+    Write-Host "${typeKey}: $($Alerts[$typeKey])"
+    $Alerts.Remove($typeKey)
+    foreach ($alert in $Alerts.GetEnumerator()) {
+        Write-Host "$($alert.Name): $($alert.Value)"
+    }
+    Write-Host '-----'
+}
 
-while ($true)
-{
+$LogName = 'Microsoft-Windows-Sysmon'
+
+# Verify that the Sysmon event provider is available before polling
+$provider = Get-WinEvent -ListProvider $LogName -ErrorAction SilentlyContinue
+if (-not $provider) {
+    Write-Warning ($T.Messages.ProviderNotFound -f $LogName)
+    return
+}
+
+try {
+    $latestEvent = Get-WinEvent -ProviderName $LogName -MaxEvents 1 -ErrorAction Stop
+    $maxRecordId = $latestEvent.RecordId
+}
+catch {
+    if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+        $maxRecordId = 0
+    }
+    elseif ($_.Exception -is [System.UnauthorizedAccessException] -or $_.FullyQualifiedErrorId -like '*Unauthorized*') {
+        Write-Warning ($T.Messages.AccessDenied -f $LogName)
+        return
+    }
+    else {
+        Write-Warning ($T.Messages.ReadError -f $LogName, $_.Exception.Message)
+        return
+    }
+}
+
+Write-Host ($T.Messages.Starting -f $LogName)
+
+while ($true) {
     Start-Sleep 1
 
     $xPath = "*[System[EventRecordID > $maxRecordId]]"
-    $logs = Get-WinEvent -Provider $LogName -FilterXPath $xPath | Sort-Object RecordID
+    $logs = Get-WinEvent -ProviderName $LogName -FilterXPath $xPath | Sort-Object RecordId
 
     foreach ($log in $logs) {
         $evt = $log | Parse-Event
-        if ($evt.id -eq 1) {
-            $output = @{}
-            $output.add("Type", "Process Create")
-            $output.add("PID", $evt.ProcessId)
-            $output.add("Image", $evt.Image)
-            $output.add("CommandLine", $evt.CommandLine)
-            $output.add("CurrentDirectory", $evt.CurrentDirectory)
-            $output.add("User", $evt.User)
-            $output.add("ParentImage", $evt.ParentImage)
-            $output.add("ParentCommandLine", $evt.ParentCommandLine)
-            $output.add("ParentUser", $evt.ParentUser)
-            write-alert $output
+        $id = [int]$evt.Id
+
+        if ($T.Events.ContainsKey($id)) {
+            $output = [ordered]@{}
+            $output[$T.Fields.Type] = $T.Events[$id]
+
+            switch ($id) {
+                1 {
+                    $output[$T.Fields.PID]               = $evt.ProcessId
+                    $output[$T.Fields.Image]             = $evt.Image
+                    $output[$T.Fields.CommandLine]       = $evt.CommandLine
+                    $output[$T.Fields.CurrentDirectory]  = $evt.CurrentDirectory
+                    $output[$T.Fields.User]              = $evt.User
+                    $output[$T.Fields.ParentImage]       = $evt.ParentImage
+                    $output[$T.Fields.ParentCommandLine] = $evt.ParentCommandLine
+                    $output[$T.Fields.ParentUser]        = $evt.ParentUser
+                }
+                2 {
+                    $output[$T.Fields.PID]                     = $evt.ProcessId
+                    $output[$T.Fields.Image]                   = $evt.Image
+                    $output[$T.Fields.TargetFilename]          = $evt.TargetFileName
+                    $output[$T.Fields.CreationUtcTime]         = $evt.CreationUtcTime
+                    $output[$T.Fields.PreviousCreationUtcTime] = $evt.PreviousCreationUtcTime
+                }
+                3 {
+                    $output[$T.Fields.Image]           = $evt.Image
+                    $output[$T.Fields.DestinationIp]   = $evt.DestinationIp
+                    $output[$T.Fields.DestinationPort] = $evt.DestinationPort
+                    $output[$T.Fields.DestinationHost] = $evt.DestinationHostname
+                }
+                5 {
+                    $output[$T.Fields.PID]               = $evt.ProcessId
+                    $output[$T.Fields.Image]             = $evt.Image
+                    $output[$T.Fields.CommandLine]       = $evt.CommandLine
+                    $output[$T.Fields.CurrentDirectory]  = $evt.CurrentDirectory
+                    $output[$T.Fields.User]              = $evt.User
+                    $output[$T.Fields.ParentImage]       = $evt.ParentImage
+                    $output[$T.Fields.ParentCommandLine] = $evt.ParentCommandLine
+                    $output[$T.Fields.ParentUser]        = $evt.ParentUser
+                }
+                11 {
+                    $output[$T.Fields.RecordID]       = $evt.RecordId
+                    $output[$T.Fields.TargetFilename] = $evt.TargetFileName
+                    $output[$T.Fields.User]           = $evt.User
+                    $output[$T.Fields.Process]        = $evt.Image
+                    $output[$T.Fields.PID]            = $evt.ProcessId
+                }
+                23 {
+                    $output[$T.Fields.RecordID]       = $evt.RecordId
+                    $output[$T.Fields.TargetFilename] = $evt.TargetFileName
+                    $output[$T.Fields.User]           = $evt.User
+                    $output[$T.Fields.Process]        = $evt.Image
+                    $output[$T.Fields.PID]            = $evt.ProcessId
+                }
+                26 {
+                    $output[$T.Fields.RecordID]       = $evt.RecordId
+                    $output[$T.Fields.TargetFilename] = $evt.TargetFileName
+                    $output[$T.Fields.User]           = $evt.User
+                    $output[$T.Fields.Process]        = $evt.Image
+                    $output[$T.Fields.PID]            = $evt.ProcessId
+                }
+            }
+
+            Write-Alert $output
         }
-        if ($evt.id -eq 2) {
-            $output = @{}
-            $output.add("Type", "File Creation Time Changed")
-            $output.add("PID", $evt.ProcessId)
-            $output.add("Image", $evt.Image)
-            $output.add("TargetFilename", $evt.TargetFileName)
-            $output.add("CreationUtcTime", $evt.CreationUtcTime)
-            $output.add("PreviousCreationUtcTime", $evt.PreviousCreationUtcTime)
-            write-alert $output
-        }
-        if ($evt.id -eq 3) {
-            $output = @{}
-            $output.add("Type", "Network Connection")
-            $output.add("Image", $evt.Image)
-            $output.add("DestinationIp", $evt.DestinationIp)
-            $output.add("DestinationPort", $evt.DestinationPort)
-            $output.add("DestinationHost", $evt.DestinationHostname)
-            write-alert $output
-        }
-        if ($evt.id -eq 5) {
-            $output = @{}
-            $output.add("Type", "Process Ended")
-            $output.add("PID", $evt.ProcessId)
-            $output.add("Image", $evt.Image)
-            $output.add("CommandLine", $evt.CommandLine)
-            $output.add("CurrentDirectory", $evt.CurrentDirectory)
-            $output.add("User", $evt.User)
-            $output.add("ParentImage", $evt.ParentImage)
-            $output.add("ParentCommandLine", $evt.ParentCommandLine)
-            $output.add("ParentUser", $evt.ParentUser)
-            write-alert $output
-        }
-        if ($evt.id -eq 6) {
-            $output = @{}
-            $output.add("Type", "Driver Loaded")
-            write-alert $output
-        }
-        if ($evt.id -eq 7) {
-            $output = @{}
-            $output.add("Type", "DLL Loaded By Process")
-            write-alert $output
-        }
-        if ($evt.id -eq 8) {
-            $output = @{}
-            $output.add("Type", "Remote Thread Created")
-            write-alert $output
-        }
-        if ($evt.id -eq 9) {
-            $output = @{}
-            $output.add("Type", "Raw Disk Access")
-            write-alert $output
-        }
-        if ($evt.id -eq 10) {
-            $output = @{}
-            $output.add("Type", "Inter-Process Access")
-            write-alert $output
-        }
-        if ($evt.id -eq 11) {
-            $output = @{}
-            $output.add("Type", "File Create")
-            $output.add("RecordID", $evt.RecordID)
-            $output.add("TargetFilename", $evt.TargetFileName)
-            $output.add("User", $evt.User)
-            $output.add("Process", $evt.Image)
-            $output.add("PID", $evt.ProcessID)
-            write-alert $output
-        }
-        if ($evt.id -eq 12) {
-            $output = @{}
-            $output.add("Type", "Registry Added or Deleted")
-            write-alert $output
-        }
-        if ($evt.id -eq 13) {
-            $output = @{}
-            $output.add("Type", "Registry Set")
-            write-alert $output
-        }
-        if ($evt.id -eq 14) {
-            $output = @{}
-            $output.add("Type", "Registry Object Renamed")
-            write-alert $output
-        }
-        if ($evt.id -eq 15) {
-            $output = @{}
-            $output.add("Type", "ADFS Created")
-            write-alert $output
-        }
-        if ($evt.id -eq 16) {
-            $output = @{}
-            $output.add("Type", "Sysmon Configuration Change")
-            write-alert $output
-        }
-        if ($evt.id -eq 17) {
-            $output = @{}
-            $output.add("Type", "Pipe Created")
-            write-alert $output
-        }
-        if ($evt.id -eq 18) {
-            $output = @{}
-            $output.add("Type", "Pipe Connected")
-            write-alert $output
-        }
-        if ($evt.id -eq 19) {
-            $output = @{}
-            $output.add("Type", "WMI Event Filter Activity")
-            write-alert $output
-        }
-        if ($evt.id -eq 20) {
-            $output = @{}
-            $output.add("Type", "WMI Event Consumer Activity")
-            write-alert $output
-        }
-        if ($evt.id -eq 21) {
-            $output = @{}
-            $output.add("Type", "WMI Event Consumer To Filter Activity")
-            write-alert $output
-        }
-        if ($evt.id -eq 22) {
-            $output = @{}
-            $output.add("Type", "DNS Query")
-            write-alert $output
-        }
-        if ($evt.id -eq 23) {
-            $output = @{}
-            $output.add("Type", "File Delete")
-            $output.add("RecordID", $evt.RecordID)
-            $output.add("TargetFilename", $evt.TargetFileName)
-            $output.add("User", $evt.User)
-            $output.add("Process", $evt.Image)
-            $output.add("PID", $evt.ProcessID)
-            write-alert $output
-        }
-        if ($evt.id -eq 24) {
-            $output = @{}
-            $output.add("Type", "Clipboard Event Monitor")
-            write-alert $output
-        }
-        if ($evt.id -eq 25) {
-            $output = @{}
-            $output.add("Type", "Process Tamper")
-            write-alert $output
-        }
-        if ($evt.id -eq 26) {
-            $output = @{}
-            $output.add("Type", "File Delete Logged")
-            $output.add("RecordID", $evt.RecordID)
-            $output.add("TargetFilename", $evt.TargetFileName)
-            $output.add("User", $evt.User)
-            $output.add("Process", $evt.Image)
-            $output.add("PID", $evt.ProcessID)
-            write-alert $output
-        }
+
         $maxRecordId = $evt.RecordId
     }
 }

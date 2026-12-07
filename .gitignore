@@ -1,0 +1,19 @@
+# Generated logs, reports, and exported event data
+*.log
+*.evtx
+*.csv
+*.html
+*.json
+*.xml
+logs/
+output/
+reports/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.swp
+*.swo
+*~
